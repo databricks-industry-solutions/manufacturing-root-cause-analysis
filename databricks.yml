@@ -1,0 +1,61 @@
+# Optional: run the whole accelerator end to end as a serverless Lakeflow Job.
+#
+#   databricks bundle deploy --profile <profile>
+#   databricks bundle run manufacturing_rca --profile <profile>
+#
+# Override the Unity Catalog location etc. with --var, e.g.
+#   --var catalog=my_catalog --var schema=rca
+bundle:
+  name: manufacturing-root-cause-analysis
+
+variables:
+  catalog:
+    description: Catalog for the data and the registered causal model (created if it doesn't exist and you have permission)
+    default: causal_solacc
+  schema:
+    description: Schema for the data and the registered causal model
+    default: rca
+  experiment_name:
+    description: MLflow experiment in the deploying user's home folder
+    default: rca_manufacturing
+  endpoint_name:
+    description: Model Serving endpoint created (and deleted again) by 04_online_analysis
+    default: manufacturing_rca
+
+targets:
+  default:
+    default: true
+
+resources:
+  jobs:
+    manufacturing_rca:
+      name: manufacturing-root-cause-analysis
+      # STANDARD: an on-demand demo run with no deadline; cheaper than PERFORMANCE_OPTIMIZED.
+      performance_target: STANDARD
+      parameters:
+        - {name: catalog, default: "${var.catalog}"}
+        - {name: schema, default: "${var.schema}"}
+        - {name: experiment_name, default: "${var.experiment_name}"}
+        - {name: endpoint_name, default: "${var.endpoint_name}"}
+      # Every task runs on serverless compute (no cluster settings). The notebooks install
+      # their extra packages with %pip on top of serverless environment version 6.
+      tasks:
+        - task_key: causal_graph
+          notebook_task:
+            notebook_path: ./01_causal_graph.ipynb
+        - task_key: causal_modeling
+          depends_on: [{task_key: causal_graph}]
+          notebook_task:
+            notebook_path: ./02_causal_modeling.ipynb
+        - task_key: offline_analysis
+          depends_on: [{task_key: causal_modeling}]
+          notebook_task:
+            notebook_path: ./03_offline_analysis.ipynb
+        - task_key: online_analysis
+          depends_on: [{task_key: causal_modeling}]
+          notebook_task:
+            notebook_path: ./04_online_analysis.ipynb
+        - task_key: appendix
+          depends_on: [{task_key: causal_graph}]
+          notebook_task:
+            notebook_path: ./05_appendix.ipynb
